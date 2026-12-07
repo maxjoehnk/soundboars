@@ -1,5 +1,6 @@
-//! The X11 backend: grabs keys on the X11 root window with `global-hotkey`. Only works in X11
-//! sessions; on Wayland, XWayland only sees keys while one of its windows has focus.
+//! The system backend: global key grabs with `global-hotkey`. On Linux it uses the X11 root
+//! window and needs an X11 session (on Wayland, XWayland only sees keys while one of its windows
+//! has focus); on macOS it uses Carbon hot keys and works everywhere.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -13,17 +14,18 @@ use super::{Binding, Capabilities, EventSink, Hotkey, HotkeyBackend, HotkeyEvent
 /// `global-hotkey` hotkey id → binding id.
 type Ids = Arc<Mutex<HashMap<u32, String>>>;
 
-pub struct X11Backend {
+pub struct SystemBackend {
     manager: GlobalHotKeyManager,
     registered: Vec<HotKey>,
     ids: Ids,
     events: EventSink,
 }
 
-impl X11Backend {
-    /// Fails without an X11 display. `global-hotkey` reports events through one process-wide
-    /// handler, so only one `X11Backend` may exist at a time.
+impl SystemBackend {
+    /// `global-hotkey` reports events through one process-wide handler, so only one
+    /// `SystemBackend` may exist at a time. On Linux it fails without an X11 display.
     pub fn start(events: EventSink) -> Result<Self, String> {
+        #[cfg(not(target_os = "macos"))]
         if std::env::var_os("DISPLAY").is_none() {
             return Err("no X11 display ($DISPLAY is not set)".to_owned());
         }
@@ -49,32 +51,46 @@ impl X11Backend {
     }
 
     fn unregister_all(&mut self) {
-        if let Err(error) = self.manager.unregister_all(&self.registered) {
-            tracing::warn!("could not release the X11 hotkeys: {error}");
+        let mut failed = Vec::new();
+        for hotkey in self.registered.drain(..) {
+            if let Err(error) = self.manager.unregister(hotkey) {
+                tracing::warn!("could not release the global hotkey: {error}");
+                failed.push(hotkey);
+            }
         }
-        self.registered.clear();
+        self.registered = failed;
+        let registered: Vec<u32> = self.registered.iter().map(HotKey::id).collect();
         self.ids
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .clear();
+            .retain(|id, _| registered.contains(id));
     }
 
     fn register_one(&mut self, binding: &Binding, hotkey: Hotkey) -> Result<(), String> {
-        let x11_hotkey = to_x11(hotkey).ok_or_else(|| format!("{hotkey} is not supported"))?;
-        let mut ids = self.ids.lock().unwrap_or_else(PoisonError::into_inner);
-        if ids.contains_key(&x11_hotkey.id()) {
-            return Err(format!("{hotkey} is used twice"));
+        let system_hotkey =
+            to_hotkey(hotkey).ok_or_else(|| format!("{hotkey} is not supported"))?;
+        let id = system_hotkey.id();
+        {
+            let mut ids = self.ids.lock().unwrap_or_else(PoisonError::into_inner);
+            if ids.contains_key(&id) {
+                return Err(format!("{hotkey} is used twice"));
+            }
+            // Reserve the id before registering, so an event that fires immediately is mapped.
+            ids.insert(id, binding.id.clone());
         }
-        self.manager
-            .register(x11_hotkey)
-            .map_err(|error| format!("{hotkey}: {error}"))?;
-        ids.insert(x11_hotkey.id(), binding.id.clone());
-        self.registered.push(x11_hotkey);
+        if let Err(error) = self.manager.register(system_hotkey) {
+            self.ids
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&id);
+            return Err(format!("{hotkey}: {error}"));
+        }
+        self.registered.push(system_hotkey);
         Ok(())
     }
 }
 
-impl HotkeyBackend for X11Backend {
+impl HotkeyBackend for SystemBackend {
     fn register(&mut self, bindings: &[Binding]) {
         self.unregister_all();
         for binding in bindings {
@@ -93,14 +109,14 @@ impl HotkeyBackend for X11Backend {
     }
 }
 
-impl Drop for X11Backend {
+impl Drop for SystemBackend {
     fn drop(&mut self) {
         self.unregister_all();
         GlobalHotKeyEvent::set_event_handler(None::<fn(GlobalHotKeyEvent)>);
     }
 }
 
-fn to_x11(hotkey: Hotkey) -> Option<HotKey> {
+fn to_hotkey(hotkey: Hotkey) -> Option<HotKey> {
     let mut modifiers = HotKeyModifiers::empty();
     for (set, modifier) in [
         (hotkey.modifiers.ctrl, HotKeyModifiers::CONTROL),
@@ -234,7 +250,7 @@ mod tests {
     use crate::hotkeys::hotkey::keysym;
 
     #[test]
-    fn every_hotkey_key_has_an_x11_code() {
+    fn every_hotkey_key_has_a_system_code() {
         for &key in Key::ALL {
             assert_eq!(code(key).is_some(), keysym(key).is_some(), "{key:?}");
         }
@@ -243,14 +259,14 @@ mod tests {
     #[test]
     fn modifiers_are_translated() {
         let hotkey: Hotkey = "Ctrl+Alt+Shift+Super+F13".parse().expect("valid");
-        let x11 = to_x11(hotkey).expect("supported");
+        let system = to_hotkey(hotkey).expect("supported");
         assert_eq!(
-            x11.mods,
+            system.mods,
             HotKeyModifiers::CONTROL
                 | HotKeyModifiers::ALT
                 | HotKeyModifiers::SHIFT
                 | HotKeyModifiers::META
         );
-        assert_eq!(x11.key, Code::F13);
+        assert_eq!(system.key, Code::F13);
     }
 }

@@ -137,13 +137,17 @@ impl ConfigStore {
         let written = toml::to_string_pretty(&file)
             .map_err(ConfigError::from)
             .and_then(|text| {
-                if let Some(dir) = self.path.parent() {
+                if let Some(dir) = self.path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+                    let existed = dir.exists();
                     fs::create_dir_all(dir).map_err(|source| ConfigError::Write {
                         path: self.path.clone(),
                         source,
                     })?;
+                    if !existed {
+                        set_mode(dir, 0o700);
+                    }
                 }
-                write_atomically(&self.path, &text)
+                write_atomically(&self.path, &text, Some(0o600))
             });
         errors.extend(written.err());
         errors
@@ -188,7 +192,7 @@ impl ConfigStore {
         let text = FolderFile::of(tab).to_text()?;
         match self.synced.get(&tab.path) {
             Some(synced) if *synced != text && tab.path.is_dir() => {
-                write_atomically(&tab.path.join(FOLDER_FILE), &text)?;
+                write_atomically(&tab.path.join(FOLDER_FILE), &text, None)?;
                 self.synced.insert(tab.path.clone(), text);
                 Ok(())
             }
@@ -221,6 +225,8 @@ fn read_if_exists(path: &Path) -> Result<Option<String>, ConfigError> {
 
 fn back_up_corrupt(path: &Path, source: toml::de::Error) -> ConfigError {
     let backup = with_suffix(path, ".bak");
+    // Don't follow a pre-existing `.bak` symlink.
+    let _ = fs::remove_file(&backup);
     if let Err(error) = fs::copy(path, &backup) {
         return ConfigError::Write {
             path: backup,
@@ -234,15 +240,42 @@ fn back_up_corrupt(path: &Path, source: toml::de::Error) -> ConfigError {
     }
 }
 
-fn write_atomically(path: &Path, text: &str) -> Result<(), ConfigError> {
+/// Writes `text` to a fresh temporary file next to `path` (a random name, so no symlink can sit
+/// on it; it starts like a folder file, so [`is_folder_file`] ignores it) and renames it over
+/// `path`. `mode` is the Unix permission of the result, if it must
+/// not be the default.
+fn write_atomically(path: &Path, text: &str, mode: Option<u32>) -> Result<(), ConfigError> {
+    use std::io::Write;
+
     let write_error = |source| ConfigError::Write {
         path: path.to_owned(),
         source,
     };
-    let temp = with_suffix(path, ".tmp");
-    fs::write(&temp, text).map_err(write_error)?;
-    fs::rename(&temp, path).map_err(write_error)
+    let dir = path.parent().filter(|dir| !dir.as_os_str().is_empty());
+    let mut temp = tempfile::Builder::new()
+        .prefix(".soundboars-")
+        .tempfile_in(dir.unwrap_or_else(|| Path::new(".")))
+        .map_err(write_error)?;
+    if let Some(mode) = mode {
+        set_mode(temp.path(), mode);
+    }
+    temp.write_all(text.as_bytes()).map_err(write_error)?;
+    temp.persist(path)
+        .map_err(|error| write_error(error.error))?;
+    Ok(())
 }
+
+#[cfg(unix)]
+fn set_mode(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+
+    if let Err(error) = fs::set_permissions(path, fs::Permissions::from_mode(mode)) {
+        tracing::warn!("could not set permissions of {}: {error}", path.display());
+    }
+}
+
+#[cfg(not(unix))]
+fn set_mode(_path: &Path, _mode: u32) {}
 
 fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();

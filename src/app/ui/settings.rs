@@ -55,6 +55,9 @@ fn rows(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
     if let Some(theme) = choice_row(ui, "Theme:", settings.theme, theme_options) {
         actions.push(Action::ChangeSetting(Setting::Theme(theme)));
     }
+    #[cfg(target_os = "macos")]
+    let backend_options = [(BackendKind::Mac, "macOS"), (BackendKind::Off, "Off")];
+    #[cfg(not(target_os = "macos"))]
     let backend_options = [
         (BackendKind::Portal, "XDG portal"),
         (BackendKind::X11, "X11 (global-hotkey)"),
@@ -72,6 +75,12 @@ fn rows(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
     ui.end_row();
 }
 
+#[cfg(target_os = "macos")]
+const COOKIES_HINT: &str = "yt-dlp reads this browser's cookies to download age-restricted or \
+    members-only videos (log in there first). The profile is a name or a path; without one, \
+    yt-dlp takes the most recently used profile. Safari needs Full Disk Access for SoundBoars.app \
+    itself (not a terminal that starts it); it also covers the yt-dlp/ffmpeg processes it spawns.";
+#[cfg(not(target_os = "macos"))]
 const COOKIES_HINT: &str = "yt-dlp reads this browser's cookies to download age-restricted or \
     members-only videos (log in there first). The profile is a name or a path; without one, \
     yt-dlp takes the most recently used profile. A path also works for Firefox forks (e.g. \
@@ -182,6 +191,9 @@ fn hotkey_settings(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action
 
 fn backend_hint(kind: BackendKind, assign_in_app: bool) -> Option<&'static str> {
     match kind {
+        BackendKind::Mac => {
+            Some("Global hotkeys use macOS's Carbon hot keys; no extra permission is needed.")
+        }
         BackendKind::X11 => Some(
             "X11 hotkeys only work in X11 sessions. On Wayland they only fire while a window of \
              an X11 app (XWayland) has focus.",

@@ -3,13 +3,23 @@
 
 use crate::audio::RecordingApp;
 use crate::config::SavedTarget;
-
-/// Shown when no app records audio.
+/// Shown when there is nothing to inject into.
+#[cfg(target_os = "macos")]
+pub const NO_APPS_HINT: &str = "Pick the output device the sounds should go to. A virtual device such as BlackHole is what \
+     a call app can record.";
+#[cfg(not(target_os = "macos"))]
 pub const NO_APPS_HINT: &str =
     "Apps only appear while they record audio, e.g. while in a Discord call.";
 /// The target picker's entry for the virtual microphone.
+#[cfg(target_os = "macos")]
+pub const VIRTUAL_MIC_LABEL: &str = "🎤 Virtual microphone";
+#[cfg(not(target_os = "macos"))]
 pub const VIRTUAL_MIC_LABEL: &str = "🎤 SoundBoars Microphone";
 /// How to use the virtual microphone.
+#[cfg(target_os = "macos")]
+pub const VIRTUAL_MIC_HINT: &str = "Install BlackHole 2ch (or another virtual output) and select it as the input device in your \
+     call app. The sounds and your microphone are mixed there.";
+#[cfg(not(target_os = "macos"))]
 pub const VIRTUAL_MIC_HINT: &str =
     "Select “SoundBoars Microphone” as the input device in your call app.";
 
@@ -66,21 +76,29 @@ impl Targets {
     pub fn selected_label(&self, saved: Option<&SavedTarget>) -> String {
         match (self.linked_app(), saved) {
             (Some(app), _) => label(app),
-            (None, Some(saved)) => format!("{} (not running)", saved_label(saved)),
+            (None, Some(saved)) => format!("{} (not available)", saved_label(saved)),
             (None, None) => "None".to_owned(),
         }
     }
 }
 
-/// `app_name (binary)`, or just the name if the binary is unknown.
+/// `app_name (binary)`, or just the name if the binary is unknown. On macOS the binary is the
+/// device id, which isn't for showing.
 pub fn label(app: &RecordingApp) -> String {
+    #[cfg(target_os = "macos")]
+    return app.app_name.clone();
+    #[cfg(not(target_os = "macos"))]
     name_and_binary(&app.app_name, app.process_binary.as_deref())
 }
 
 fn saved_label(saved: &SavedTarget) -> String {
+    #[cfg(target_os = "macos")]
+    return saved.app_name.clone();
+    #[cfg(not(target_os = "macos"))]
     name_and_binary(&saved.app_name, saved.process_binary.as_deref())
 }
 
+#[cfg(not(target_os = "macos"))]
 fn name_and_binary(name: &str, binary: Option<&str>) -> String {
     match binary {
         Some(binary) => format!("{name} ({binary})"),
@@ -157,13 +175,31 @@ mod tests {
         assert_eq!(targets.relink(Some(&discord())), None);
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn labels_show_the_device_name_and_whether_it_is_available() {
+        let mut targets = Targets::default();
+        assert_eq!(targets.selected_label(None), "None");
+        assert_eq!(
+            targets.selected_label(Some(&discord())),
+            "WEBRTC VoiceEngine (not available)"
+        );
+        targets.set_apps(vec![app(41, "WEBRTC VoiceEngine", "Discord")]);
+        targets.set_linked(Some(41));
+        assert_eq!(
+            targets.selected_label(Some(&discord())),
+            "WEBRTC VoiceEngine"
+        );
+    }
+
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn labels_show_name_and_binary_and_whether_the_target_runs() {
         let mut targets = Targets::default();
         assert_eq!(targets.selected_label(None), "None");
         assert_eq!(
             targets.selected_label(Some(&discord())),
-            "WEBRTC VoiceEngine (Discord) (not running)"
+            "WEBRTC VoiceEngine (Discord) (not available)"
         );
         targets.set_apps(vec![app(41, "WEBRTC VoiceEngine", "Discord")]);
         targets.set_linked(Some(41));

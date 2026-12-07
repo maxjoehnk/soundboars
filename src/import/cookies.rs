@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-/// The Linux browsers yt-dlp reads cookies from; serialized as yt-dlp names them.
+/// The browsers yt-dlp reads cookies from; serialized as yt-dlp names them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Browser {
@@ -13,11 +13,25 @@ pub enum Browser {
     Edge,
     Firefox,
     Opera,
+    Safari,
     Vivaldi,
     Whale,
 }
 
 impl Browser {
+    #[cfg(target_os = "macos")]
+    pub const ALL: [Self; 9] = [
+        Self::Brave,
+        Self::Chrome,
+        Self::Chromium,
+        Self::Edge,
+        Self::Firefox,
+        Self::Opera,
+        Self::Safari,
+        Self::Vivaldi,
+        Self::Whale,
+    ];
+    #[cfg(not(target_os = "macos"))]
     pub const ALL: [Self; 8] = [
         Self::Brave,
         Self::Chrome,
@@ -34,6 +48,7 @@ impl Browser {
         match self {
             Self::Brave => "brave",
             Self::Chrome => "chrome",
+            Self::Safari => "safari",
             Self::Chromium => "chromium",
             Self::Edge => "edge",
             Self::Firefox => "firefox",
@@ -51,6 +66,7 @@ impl Browser {
             Self::Chromium => "Chromium",
             Self::Edge => "Edge",
             Self::Firefox => "Firefox",
+            Self::Safari => "Safari",
             Self::Opera => "Opera",
             Self::Vivaldi => "Vivaldi",
             Self::Whale => "Whale",
@@ -70,7 +86,9 @@ pub struct BrowserCookies {
 impl BrowserCookies {
     /// A blank `profile` means none.
     pub fn new(browser: Browser, profile: Option<String>) -> Self {
-        let profile = profile.filter(|profile| !profile.trim().is_empty());
+        let profile = profile
+            .map(|profile| profile.trim().to_owned())
+            .filter(|profile| !profile.is_empty() && !profile.contains("::"));
         Self { browser, profile }
     }
 
@@ -160,5 +178,11 @@ mod tests {
             BrowserCookies::new(Browser::Chrome, profile).argument(),
             "chrome:Profile 1"
         );
+    }
+
+    #[test]
+    fn yt_dlp_container_syntax_is_not_accepted() {
+        let cookies = BrowserCookies::new(Browser::Firefox, Some("default::flatpak".to_owned()));
+        assert_eq!(cookies.argument(), "firefox");
     }
 }

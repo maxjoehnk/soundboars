@@ -1,4 +1,8 @@
-//! SoundBoars: a PipeWire soundboard that injects sounds into voice chat applications.
+//! SoundBoars: a soundboard that plays sounds locally and injects them into voice chat
+//! applications (PipeWire on Linux, CoreAudio on macOS).
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+compile_error!("SoundBoars supports Linux (PipeWire) and macOS (CoreAudio) only.");
 
 pub mod app;
 pub mod audio;

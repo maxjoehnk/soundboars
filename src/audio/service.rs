@@ -21,29 +21,14 @@ use pw::spa::utils::dict::DictRef;
 use pw::stream::{StreamListener, StreamState};
 use pw::types::ObjectType;
 
-use super::AudioError;
 use super::graph::{
     DEFAULT_SOURCE_KEY, Direction, Graph, LinkProps, NodeProps, PortProps, RECORDING_STREAM_CLASS,
     RecordingApp, SOURCE_CLASSES, Source, may_lose_metadata_updates, parse_default_node,
 };
 use super::link_plan::{NodeLink, choose_microphone, plan_links, plan_virtual_mic};
-use super::output::{INJECT, LOCAL, OutputStream, Render};
+use super::output::{INJECT, LOCAL, OutputStream};
 use super::virtual_mic::{self, VIRTUAL_MIC_NODE_NAME};
-
-/// What the PipeWire thread reports back.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Event {
-    /// The apps that currently record audio; sent whenever the list changes.
-    RecordingApps(Vec<RecordingApp>),
-    /// The description of the microphone the virtual microphone mixes in (the default source, see
-    /// [`choose_microphone`]), `None` if there is none; sent whenever it changes.
-    Microphone(Option<String>),
-    /// The input devices one can record from (sources other than the virtual microphone); sent
-    /// whenever they change.
-    Sources(Vec<Source>),
-    /// An asynchronous PipeWire error, e.g. a link that couldn't be created.
-    Error(String),
-}
+use super::{AudioError, Event, Renders};
 
 /// Where the inject stream goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,14 +47,6 @@ enum Command {
 
 /// Receives the PipeWire thread's [`Event`]s, on that thread; it must not block.
 pub type EventSink = Box<dyn Fn(Event) + Send>;
-
-/// What the output streams play; see [`Render`] for the real-time rules they must follow.
-pub struct Renders {
-    /// Fills `soundboars-inject`, which goes into the linked app or the virtual microphone.
-    pub inject: Render,
-    /// Fills `soundboars-local`, which goes to the default sink.
-    pub local: Render,
-}
 
 /// Handle to the PipeWire thread. Dropping it unlinks everything and stops the thread.
 pub struct PipeWireService {

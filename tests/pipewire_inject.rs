@@ -1,3 +1,4 @@
+#![cfg(target_os = "linux")]
 //! End-to-end test of injection against a real PipeWire daemon: a fake voice app (`pw-record`)
 //! must receive our 440 Hz sine, and our links must go away again. Runs only with
 //! `SOUNDBOARS_REQUIRE_PIPEWIRE=1` (see `common::pipewire_required`).

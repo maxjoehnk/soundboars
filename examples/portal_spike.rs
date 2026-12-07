@@ -1,5 +1,5 @@
 //! Registers one global shortcut (`play-test`) through the XDG GlobalShortcuts portal and prints
-//! its activations until Ctrl+C.
+//! its activations until Ctrl+C. Linux only.
 //!
 //! ```text
 //! cargo run --example portal_spike
@@ -8,23 +8,37 @@
 //! Hyprland's portal ignores `preferred_trigger`; bind it in the Hyprland config instead, e.g.
 //! `hl.bind("CTRL + F13", hl.dsp.global("me.maxjoehnk.soundboars:play-test"))` (Lua config,
 //! Hyprland ≥ 0.55) or `bind = CTRL, F13, global, me.maxjoehnk.soundboars:play-test` (older).
-#![expect(
-    clippy::print_stdout,
-    reason = "a CLI example whose output is the point"
+#![cfg_attr(
+    target_os = "linux",
+    expect(
+        clippy::print_stdout,
+        reason = "a CLI example whose output is the point"
+    )
 )]
 
+#[cfg(target_os = "linux")]
 use anyhow::Context;
+#[cfg(target_os = "linux")]
 use ashpd::desktop::CreateSessionOptions;
+#[cfg(target_os = "linux")]
 use ashpd::desktop::global_shortcuts::{BindShortcutsOptions, GlobalShortcuts, NewShortcut};
+#[cfg(target_os = "linux")]
 use futures_util::StreamExt;
+#[cfg(target_os = "linux")]
 use futures_util::stream::select;
 
+#[cfg(target_os = "linux")]
 const APP_ID: &str = "me.maxjoehnk.soundboars";
 
+#[cfg(target_os = "linux")]
 fn main() -> anyhow::Result<()> {
     ashpd::zbus::block_on(run())
 }
 
+#[cfg(not(target_os = "linux"))]
+fn main() {}
+
+#[cfg(target_os = "linux")]
 async fn run() -> anyhow::Result<()> {
     // Host (non-Flatpak) apps must tell the portal who they are before opening sessions.
     ashpd::register_host_app(APP_ID.parse().context("app id")?)

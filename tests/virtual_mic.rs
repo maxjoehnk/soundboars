@@ -1,3 +1,4 @@
+#![cfg(target_os = "linux")]
 //! End-to-end test of the virtual microphone against a real PipeWire daemon: "SoundBoars
 //! Microphone" must carry our 440 Hz sine plus the default source (a fake 1 kHz microphone) on both
 //! channels, link the microphone only while someone records it, follow default changes, never feed

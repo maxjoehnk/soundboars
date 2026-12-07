@@ -123,13 +123,13 @@ pub trait FolderPicker: Send {
     fn pick_folder(&self, picked: mpsc::Sender<PathBuf>);
 }
 
-/// The desktop's folder chooser through the XDG desktop portal (`rfd`).
+/// The system's folder chooser (`rfd`: the XDG portal on Linux, `NSOpenPanel` on macOS).
 #[derive(Debug, Default)]
-pub struct PortalFolderPicker;
+pub struct SystemFolderPicker;
 
-impl FolderPicker for PortalFolderPicker {
+impl FolderPicker for SystemFolderPicker {
     fn pick_folder(&self, picked: mpsc::Sender<PathBuf>) {
-        // The portal call blocks until the dialog closes, so it runs on its own thread.
+        // The native dialog blocks until it closes, so it runs on its own thread.
         let spawned = thread::Builder::new()
             .name("folder-picker".to_owned())
             .spawn(move || {
@@ -157,7 +157,7 @@ pub trait HotkeyBackends: Send {
     ) -> Result<Option<Box<dyn HotkeyBackend>>, String>;
 }
 
-/// The real backends: the XDG portal and X11.
+/// The real backends: the XDG portal and X11 on Linux, Carbon on macOS.
 #[derive(Debug, Default)]
 pub struct SystemHotkeys;
 

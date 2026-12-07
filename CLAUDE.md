@@ -1,31 +1,33 @@
 # SoundBoars
 
-A Linux soundboard (in the spirit of Soundux) written in Rust. It plays sounds locally **and**
-gets them into voice chats through PipeWire: by default through a virtual microphone
-("SoundBoars Microphone") that also carries the user's real microphone, or by linking straight into
-a chosen app's recording stream.
+A soundboard for Linux and macOS written in Rust. It plays sounds locally **and** gets them into
+voice chats: on Linux through PipeWire (a virtual microphone "SoundBoars Microphone" that also
+carries the user's real microphone, or straight into an app's recording stream); on macOS through
+CoreAudio output devices (a virtual device such as BlackHole that also carries the default
+microphone).
 
 - Crate / binary: `soundboars` — display name **SoundBoars**
-- App ID (portal, `.desktop`, config dirs): `me.maxjoehnk.soundboars`
-- Linux + PipeWire only. No Windows/macOS/PulseAudio-only/JACK-only support.
+- App ID (portal, `.desktop`, bundle id, config dirs): `me.maxjoehnk.soundboars`
+- Linux + PipeWire (`pipewire` crate) or macOS 14.6+ + CoreAudio (`cpal`). No Windows/PulseAudio-
+  only/JACK-only support.
 
 ## Decisions (already made — don't re-litigate)
 
 | Area | Decision |
 |---|---|
 | GUI | `eframe`/`egui` 0.37, egui's default colors and widgets with more room (`app/ui/style.rs`); no custom design system. Dialogs are separate OS windows (deferred viewports); eframe is vendored with one patch (`vendor/README.md`). |
-| Injection | Two modes (`Config::injection`). **Virtual mic** (default): a `support.null-audio-sink` adapter node `soundboars-mic` ("SoundBoars Microphone", `Audio/Source/Virtual`, FL/FR) that call apps pick as their input; `soundboars-inject` and the default source (the user's mic, followed via the `default` metadata) are linked into it with `link-factory`, the mic only while something records the virtual mic. **App** (Soundux-style "pick an app"): `soundboars-inject` (`Stream/Output/Audio`, no autoconnect) is linked straight to the target app's `Stream/Input/Audio` ports; the app's real mic link (WirePlumber) stays untouched. The app target is remembered as `(application.process.binary, application.name)` and auto-relinked when the node reappears. The app-linking mode proved unstable with some apps (lost links, teams-for-linux), hence the virtual mic. |
-| Local playback | Separate stream `soundboars-local`, autoconnected to the default sink. Each stream mixes independently over shared decoded `Arc<[f32]>` buffers (no cross-clock mixing). |
-| Hotkeys | `trait HotkeyBackend` with two impls: XDG GlobalShortcuts portal (`ashpd`) and X11 (`global-hotkey`, X11-only; won't fire on Wayland-native focus). Backends report capabilities (e.g. Hyprland's portal ignores `preferred_trigger` → UI shows the Hyprland config bind line instead of a record button). |
-| MIDI | `midir`, MIDI-learn mode, `(port name, channel, note/CC)` mapping, hotplug by polling. |
+| Injection | **Linux** (`audio::service`, `pipewire`): two modes (`Config::injection`). **Virtual mic** (default): a `support.null-audio-sink` adapter node `soundboars-mic` ("SoundBoars Microphone", `Audio/Source/Virtual`, FL/FR) that call apps pick as their input; `soundboars-inject` and the default source are linked into it with `link-factory`, the mic only while something records it. **App**: `soundboars-inject` is linked straight to the target app's `Stream/Input/Audio` ports. The target is remembered as `(application.process.binary, application.name)` and relinked when the node reappears. **macOS** (`audio::service_macos`, `cpal`): targets are output devices. Selecting a virtual output (BlackHole, Loopback, Soundflower, …) captures the default input and mixes it into the inject path, so a call app can record that device. Selecting the default output uses one shared stream and the controller plays on one mixer only (`Event::SharedTarget`). A saved target stores the CoreAudio `DeviceId` in `SavedTarget::process_binary`. |
+| Local playback | Linux: separate `soundboars-local` stream autoconnected to the default sink. macOS: a second output stream on the default output; both streams are fed by a 48 kHz render thread through lock-free rings and resampled by the device callbacks. Each stream mixes independently over shared decoded `Arc<[f32]>` buffers. |
+| Hotkeys | `trait HotkeyBackend` with three impls: XDG GlobalShortcuts portal (`ashpd`, Linux), system key grabs (`global-hotkey`: X11 on Linux, Carbon on macOS), off. Backends report capabilities (e.g. Hyprland's portal ignores `preferred_trigger` → UI shows the Hyprland config bind line instead of a record button). macOS records Command as `Super`. |
+| MIDI | `midir` (ALSA sequencer on Linux, CoreMIDI on macOS), MIDI-learn mode, `(port name, channel, note/CC)` mapping, hotplug by polling. |
 | Library | Folder-based: every added folder is a tab, watched with `notify`. Per-sound metadata (name, color, category, hotkey, MIDI, trim, volume), the tile order and the categories live in the tab folder's `.soundboars.toml` (so syncing the folder between devices syncs them), keyed by path relative to the folder. Tabs have no custom names (the folder's name). A file can be on the board several times as **clips** (config only, the file is never copied); renaming never renames the file. **Categories** are per tab, one per clip (no tags); the board layout (sections / two panes), display (tiles / list) and order (manual / by name / most played, within each category) are global settings. |
 | Leveling | Every clip is **auto-leveled** over its trimmed range: EBU R128 integrated loudness (`ebur128`, loudest momentary loudness when the gate leaves no integrated value, e.g. very short sounds, padded to 400 ms) to −14 LUFS, a boost capped at +12 dB and never lifting the sample peak above 0 dBFS (cuts unlimited, silence 0 dB). The gain is stored as `SoundConfig::auto_gain_db` (rounded to 0.1 dB, per clip, re-measured when the trim or file changes); a leveled clip plays `volume × 10^(auto_gain_db/20)`, so `volume` is only the user's offset (the editor calls it "Volume offset"). **Legacy** clips (no stored level, `volume != 1.0`: hand-adjusted before leveling) keep playing at `volume` alone and are marked (⚠) until the user picks "Use auto level" (resets `volume` to 1.0) per clip or per tab (after a confirm). Pending = no level, `volume == 1.0`. Mixed app versions on one synced folder aren't supported (an older app ignores `auto_gain_db` and plays leveled clips at the offset only). |
 | Play counts | Every device appends the plays it starts (clicks, hotkeys, MIDI; no previews) to its own log in the tab folder, `.soundboars-plays-<device id>.log` (append-only, never rewritten, so syncing never makes two devices write one file); a clip's count is the sum over all devices' logs. Lines are `<RFC 3339 UTC seconds>\tplay\t<SHA-256 of the file's content>\t<clip id>\t<file name>`: plays belong to the content, so a new file under an old name starts at 0, editing a file resets its count, identical files in one folder share it. Deleted clips' lines stay and are ignored. Clips never take another clip's key: the own clip is id 0 forever, extra clips get random ids, deleting the own clip only hides it. Counts show on tiles/rows with "Show play counts". |
 | Trimming | **Non-destructive**: `start_ms`/`end_ms` stored in config, audio files never modified. Waveform = min/max peaks computed in the background. |
 | URL import | Spawn `yt-dlp -x --audio-format mp3 …` into the chosen tab folder (via a hidden staging folder), parse progress, then open "Edit sound" (trim editor). |
-| Recording | "🎤 Record" dialog → a PipeWire capture stream `soundboars-recorder` (default mic, default sink monitor via `stream.capture.sink`, or a device via `target.object`) → 16-bit 48 kHz stereo WAV (`hound`) in the tab folder, then "Edit sound". |
+| Recording | "🎤 Record" dialog → 16-bit 48 kHz stereo WAV (`hound`) in the tab folder, then "Edit sound". Linux: a PipeWire capture stream `soundboars-recorder` (default mic, default sink monitor, or a device). macOS (`record::coreaudio`): a `cpal` input stream; "what's playing" opens an input stream on the default output, which CoreAudio turns into a process tap (macOS 14.6+). |
 | Decoding | `symphonia` (no Opus decoder in 0.6!), resample with `rubato` to 48 kHz stereo f32. |
-| Config | `serde` + `toml`: device settings and the tab list in `$XDG_CONFIG_HOME/soundboars/config.toml` (`directories` crate), each tab's sounds in `<folder>/.soundboars.toml`. |
+| Config | `serde` + `toml` (`directories`): device settings and the tab list in `$XDG_CONFIG_HOME/soundboars/config.toml` on Linux, `~/Library/Application Support/me.maxjoehnk.soundboars/config.toml` on macOS (`$SOUNDBOARS_CONFIG` overrides); each tab's sounds in `<folder>/.soundboars.toml`. Files are written through a random temp file next to the target; `config.toml` and a `.bak` of a corrupt one are mode 0600 (their directory 0700 when created). |
 | Sharing (planned, milestone 9) | Self-hosted `soundboars-hub` in this repo (cargo workspace: app, hub, shared API types crate). axum + SQLite, blobs on a PVC addressed by sha256 (deduplicated; several shared sounds may point to one blob). Single replica on k3s. No users: API keys `sbk_<id>_<secret>` (only the hash is stored), created/listed/revoked with the hub's CLI via `kubectl exec`, with no admin HTTP API. The **original file** is uploaded with name, volume, trim and tags. Color, hotkey and MIDI stay local. Uploaders can delete their own sounds. The app stores the API key in the Secret Service keychain, never in `config.toml`. |
 
 ## Code style
@@ -49,13 +51,17 @@ a chosen app's recording stream.
 ## Testing
 
 - Write unit tests next to the code, integration tests in `tests/`, end-to-end tests where feasible
-  (GUI via `egui_kittest`, PipeWire via a real daemon in the container).
+  (GUI via `egui_kittest`, PipeWire via a real daemon in the container, CoreAudio via the real
+  devices when a human runs the app).
 - **All tests must run headless.** The container in `ci/` provides PipeWire + WirePlumber + D-Bus,
-  Xvfb + xdotool, ffmpeg + yt-dlp. CI (GitHub Actions) runs the same container.
+  Xvfb + xdotool, ffmpeg + yt-dlp. CI (GitHub Actions) runs the same container. On macOS the
+  PipeWire/D-Bus/X11/ALSA test files are `#![cfg(target_os = "linux")]`, so a plain `cargo test`
+  runs the unit and GUI tests only.
 - **Never interact with the user's desktop session**: no `hyprctl`, no opening windows on the host
   display, no moving/focusing windows, no creating links/nodes in the host PipeWire graph. Run
   anything that needs a display or audio server inside the container (or with `DISPLAY`/
-  `WAYLAND_DISPLAY` unset and a private Xvfb/PipeWire).
+  `WAYLAND_DISPLAY` unset and a private Xvfb/PipeWire). On macOS, don't add automated tests that
+  open the default output, the microphone or a system-audio tap; verify those by running the app.
 - Tests that need `/dev/snd/seq` (MIDI) must skip cleanly when it doesn't exist (CI runners).
 - Tests must not need network access (serve yt-dlp test media from a local HTTP server).
 - Recorders (`tests/common::Recorder`, `pw-record`) need a moment after being linked before audio
@@ -65,10 +71,13 @@ a chosen app's recording stream.
 ## Running checks and tests
 
 ```sh
-scripts/in-container.sh scripts/check.sh          # fmt + clippy, same as CI
+scripts/check.sh                                  # fmt + clippy; works on Linux and macOS
+scripts/in-container.sh scripts/check.sh          # the same in the CI container (Linux)
 scripts/in-container.sh scripts/test-headless.sh  # all tests against private D-Bus/PipeWire/WirePlumber/Xvfb
 scripts/in-container.sh scripts/test-headless.sh --test pipewire_inject -- --nocapture  # extra args go to cargo test
 scripts/in-container.sh scripts/test-headless.sh run cargo run --example play         # any command against those services
+cargo test                                        # macOS: unit + GUI tests; Linux-only test files skip
+scripts/macos-bundle.sh                           # macOS .app with Info.plist, icon and ad-hoc signature
 ```
 
 - `in-container.sh` builds the `soundboars-ci` image from `ci/Dockerfile` only if it's missing; after
@@ -133,6 +142,40 @@ scripts/in-container.sh scripts/test-headless.sh run cargo run --example play   
 - Node details (app name, binary, media name) are not in registry globals; recording nodes are bound
   and their `info` (PROPS change only) is watched. Links are reconciled against a pure plan
   (`audio::link_plan`) on every graph change; a link lives as long as its proxy (`object.linger = false`).
+
+## macOS backend
+
+- `audio::service_macos::MacAudioService` owns everything CoreAudio on one `coreaudio` thread
+  (`cpal::Stream` is not `Send`). A separate `audio-render` thread owns the two mixers and writes
+  48 kHz stereo into per-stream `rtrb` rings; it keeps ~83 ms buffered (`TARGET_FRAMES`) and wakes
+  every 5 ms. The device callbacks resample to the device's rate and map the stereo mix to its
+  channel count (`audio::resample`); the mic capture path is resampled in the render thread.
+- Targets are **output devices** (`DeviceInfo`, stable `cpal::DeviceId`). The service emits the
+  list as `Event::RecordingApps`, the input devices as `Event::Sources`, and the default input as
+  `Event::Microphone`. `link_to`/`use_virtual_mic` select a device; the latter prefers BlackHole
+  2ch, else the first virtual one (BlackHole, Loopback, Soundflower, MS Teams Audio, …; cpal's
+  device type when set, otherwise its id, name and driver), and reconnects that device after a
+  unplug instead of switching to a different loopback. Only the **virtual-microphone entry**
+  (`use_virtual_mic`, `mix_mic`) captures the default input and mixes it into the inject ring;
+  picking a device in the list just outputs there. The input is skipped if it is the target itself
+  (feedback).
+- Local playback is a second stream on the default output. If the target **is** the default
+  output, one stream plays the **call/inject mix** (`Routes::shared`); the local mixer is still
+  rendered (so its voices finish) but not audible, and previews go to the call mixer. The service
+  reports `Event::SharedTarget(true)` so the controller sends every play to the inject mixer only.
+- Virtual devices have no ports; `audio::target::sums_channels` sees them as stereo. The
+  target picker shows devices instead of recording apps; `SavedTarget::process_binary` holds the
+  `DeviceId`, and `app::targets::label` hides it on macOS.
+- Recording (`record::coreaudio`) uses a `cpal` input stream. "What's playing" opens an input
+  stream on the default output, which `cpal` turns into a CoreAudio process tap (macOS 14.6+);
+  "any device" uses the device id from `Event::Sources`. The writer thread resamples to 48 kHz and
+  writes WAV.
+- Permissions: microphone access for recording and for the virtual microphone's default-input
+  mix; system-audio access for "what's playing". `scripts/macos-bundle.sh` builds
+  `target/SoundBoars.app` with `assets/Info.plist` (`NSMicrophoneUsageDescription`,
+  `NSAudioCaptureUsageDescription`) and an icon, ad-hoc signed so the grants stay with the app.
+- Hotkeys: `hotkeys::system::SystemBackend` (`global-hotkey`) on both Linux/X11 and macOS/Carbon.
+  MIDI: the same `midir` service, CoreMIDI on macOS.
 
 ## App architecture
 
@@ -325,13 +368,13 @@ scripts/in-container.sh scripts/test-headless.sh run cargo run --example play   
   invalid one is dropped with a warning instead of rejecting the file. Only keys with an X11
   keysym (`hotkey::keysym`) can be hotkeys; it also yields the XDG `preferred_trigger`
   (`CTRL+SHIFT+F13`) and Hyprland key (`CTRL + SHIFT + F13`) formats. egui doesn't report Super on
-  Linux, so Super can only be typed into the config.
+  Linux, so Super can only be typed into the config there; on macOS Command is recorded as Super.
 - `trait HotkeyBackend { register(&[Binding]), capabilities() }`: `register` replaces the whole set.
   Events (`Pressed(id)`, `Released(id)`, `Error`) go to an `EventSink` (a callback, called on the
-  backend's thread). Backends: `portal::PortalBackend` (ashpd on a `hotkey-portal` thread with
-  `zbus::block_on`; one session per registration, since a session binds only once; registers the
-  host app ID first) and `x11::X11Backend` (`global-hotkey`, one
-  process-wide event handler, so only one may exist; needs `$DISPLAY`).
+  backend's thread). Backends: `portal::PortalBackend` (Linux, ashpd on a `hotkey-portal` thread
+  with `zbus::block_on`; one session per registration, since a session binds only once; registers
+  the host app ID first) and `system::SystemBackend` (`global-hotkey`: X11 on Linux, Carbon on
+  macOS; one process-wide event handler, so only one may exist; needs `$DISPLAY` on Linux).
   `Capabilities { assign_in_app, bind_hint }`: `portal::capabilities_for($XDG_CURRENT_DESKTOP)`
   gives Hyprland `BindHint::Hyprland`, whose `snippet` is the Lua bind line
   `hl.bind("CTRL + F13", hl.dsp.global("me.maxjoehnk.soundboars:<id>"))` (Hyprland ≥ 0.55; older
@@ -355,11 +398,12 @@ scripts/in-container.sh scripts/test-headless.sh run cargo run --example play   
 
 ## MIDI
 
-- `midi::MidiService` runs a `midi` thread around a `MidiInput` (`MidirInput` = ALSA sequencer via
-  `midir`, one client for listing plus one per connection; fakes in tests). It follows
-  `Settings::midi_input` (`MidiDevice::{Off, All, Port(name)}`, default `Off`) and polls the port
-  list every `HOTPLUG_POLL` (2 s); `midi::hotplug::plan` (pure) says what to connect/drop. Ports are
-  matched by their stable name (`midir`'s name without the `client:port` address,
+- `midi::MidiService` runs a `midi` thread around a `MidiInput` (`MidirInput` = ALSA sequencer on
+  Linux, CoreMIDI on macOS, via `midir`; one client for listing plus one per connection; fakes in
+  tests). It follows `Settings::midi_input` (`MidiDevice::{Off, All, Port(name)}`, default `Off`)
+  and polls the port list every `HOTPLUG_POLL` (2 s); `midi::hotplug::plan` (pure) says what to
+  connect/drop. Ports are matched by their stable name (the name without the ALSA `client:port`
+  address on Linux; the native name on macOS,
   `stable_port_name`). Triggers go to the `on_trigger` callback on the receiving MIDI thread;
   `MidiEvent::{Ports, Connected, Error}` are polled by the UI (`wake` after each). Errors are
   reported once until the same thing worked again.
@@ -434,8 +478,14 @@ scripts/in-container.sh scripts/test-headless.sh run cargo run --example play   
 
 - `record::Recorder` (in `Services`; one recording at a time, polled per frame → `RecordEvent::
   {Progress { level, length }, Done(path), Failed(message)}`, no wake-up: the app repaints every
-  50 ms while the dialog is busy); impl `record::pipewire::PipeWireRecorder`, fakes in tests.
+  50 ms while the dialog is busy); impl `record::pipewire::PipeWireRecorder` on Linux and
+  `record::coreaudio::CoreAudioRecorder` on macOS (`record::SystemRecorder`), fakes in tests.
   `RecordSource::{DefaultMicrophone, WhatsPlaying, Device { name, description }}`.
+- `CoreAudioRecorder` opens a `cpal` input stream (default mic, a device id from
+  `Event::Sources`, or — for what's playing — the default output, which `cpal` turns into a
+  CoreAudio process tap). Its callback copies stereo frames into a ring; a 50 ms writer resamples
+  to 48 kHz, writes 16-bit WAV and reports peak/length. It needs microphone or system-audio
+  permission; the bundle's Info.plist carries the usage descriptions.
 - `PipeWireRecorder` runs a `recorder` thread per recording with its own `MainLoop` and a capture
   stream `soundboars-recorder` (`audio::RECORDER_NODE_NAME`, F32 stereo 48 kHz, `AUTOCONNECT`;
   `stream.capture.sink = true` for what's playing, `target.object = <node.name>` for a device).

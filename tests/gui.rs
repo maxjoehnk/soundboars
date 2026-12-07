@@ -388,7 +388,7 @@ impl Setup {
             ..Config::default()
         };
         // Not the session's default, which depends on where the tests run.
-        config.settings.hotkey_backend = Some(BackendKind::X11);
+        config.settings.hotkey_backend = Some(test_backend());
         save(&config_path, &config);
         let midi = FakeMidi::default();
         midi.with(|world| {
@@ -479,6 +479,30 @@ fn discord(node_id: u32) -> RecordingApp {
         process_binary: Some("Discord".to_owned()),
         media_name: None,
         ports: Vec::new(),
+    }
+}
+
+/// The target picker's entry for [`discord`].
+fn discord_label() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        "WEBRTC VoiceEngine"
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        "WEBRTC VoiceEngine (Discord)"
+    }
+}
+
+/// How the picker shows the saved Discord target while it isn't there.
+fn discord_saved_label() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        "WEBRTC VoiceEngine (not available)"
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        "WEBRTC VoiceEngine (Discord) (not available)"
     }
 }
 
@@ -584,7 +608,7 @@ fn picking_a_target_links_to_it_and_remembers_it() {
 
     harness.get_by_label("Inject into:").click();
     harness.run();
-    harness.get_by_label("WEBRTC VoiceEngine (Discord)").click();
+    harness.get_by_label(discord_label()).click();
     harness.run();
 
     assert_eq!(setup.shared.calls(), [Call::LinkTo(41)]);
@@ -613,11 +637,11 @@ fn an_empty_target_list_explains_when_apps_appear() {
     harness.get_by_label("Inject into:").click();
     harness.run();
 
-    assert!(
-        harness
-            .query_by_label_contains("Apps only appear while they record audio")
-            .is_some()
-    );
+    #[cfg(target_os = "macos")]
+    let hint = "Pick the output device";
+    #[cfg(not(target_os = "macos"))]
+    let hint = "Apps only appear while they record audio";
+    assert!(harness.query_by_label_contains(hint).is_some());
 }
 
 #[test]
@@ -627,10 +651,7 @@ fn the_remembered_target_is_relinked_when_it_appears() {
         config.target = Some(SavedTarget::of(&discord(0)));
     });
     let mut harness = setup.start();
-    assert_eq!(
-        target_picker_value(&harness),
-        "WEBRTC VoiceEngine (Discord) (not running)"
-    );
+    assert_eq!(target_picker_value(&harness), discord_saved_label());
     setup.shared.clear_calls();
 
     setup.shared.with(|world| {
@@ -641,10 +662,7 @@ fn the_remembered_target_is_relinked_when_it_appears() {
     harness.run();
 
     assert_eq!(setup.shared.calls(), [Call::LinkTo(57)]);
-    assert_eq!(
-        target_picker_value(&harness),
-        "WEBRTC VoiceEngine (Discord)"
-    );
+    assert_eq!(target_picker_value(&harness), discord_label());
 }
 
 #[test]
@@ -695,7 +713,7 @@ fn switching_between_virtual_mic_and_app_keeps_the_remembered_app() {
 
     harness.get_by_label("Inject into:").click();
     harness.run();
-    harness.get_by_label("WEBRTC VoiceEngine (Discord)").click();
+    harness.get_by_label(discord_label()).click();
     harness.run();
 
     assert_eq!(setup.shared.calls(), [Call::LinkTo(41)]);
@@ -1621,6 +1639,17 @@ fn hyprland() -> Capabilities {
         bind_hint: Some(BindHint::Hyprland),
     }
 }
+/// The backend the test config asks for: the one the platform actually offers.
+fn test_backend() -> BackendKind {
+    #[cfg(target_os = "macos")]
+    {
+        BackendKind::Mac
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        BackendKind::X11
+    }
+}
 
 #[test]
 fn startup_registers_the_hotkeys_of_the_config() {
@@ -1629,7 +1658,7 @@ fn startup_registers_the_hotkeys_of_the_config() {
 
     assert_eq!(
         setup.shared.with(|world| world.hotkey_backends.clone()),
-        [BackendKind::X11]
+        [test_backend()]
     );
     assert_eq!(
         registered(&setup),
@@ -1871,6 +1900,7 @@ fn the_stop_all_hotkey_is_recorded_in_the_settings() {
     assert_eq!(setup.config().settings.stop_all_hotkey, None);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn switching_the_hotkey_backend_starts_it_and_registers_again() {
     let setup = setup_with_airhorn_hotkey();
@@ -1913,6 +1943,39 @@ fn switching_the_hotkey_backend_starts_it_and_registers_again() {
             )
             .is_some()
     );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn switching_the_hotkey_backend_starts_it_and_registers_again() {
+    let setup = setup_with_airhorn_hotkey();
+    let mut harness = setup.start();
+    harness.get_by_label("⚙ Settings").click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label_contains("Global hotkeys use macOS")
+            .is_some()
+    );
+
+    let off = harness.query_all_by_label("Off").collect::<Vec<_>>();
+    off.last().expect("the picker lists Off").click();
+    harness.run();
+    assert_eq!(
+        setup.config().settings.hotkey_backend,
+        Some(BackendKind::Off)
+    );
+
+    harness.get_by_label("macOS").click();
+    harness.run();
+
+    assert_eq!(
+        setup.shared.with(|world| world.hotkey_backends.clone()),
+        [BackendKind::Mac, BackendKind::Off, BackendKind::Mac]
+    );
+    let registrations = setup.shared.with(|world| world.registered.clone());
+    assert_eq!(registrations.len(), 2, "{registrations:?}");
+    assert_eq!(registrations[0], registrations[1]);
 }
 
 // MIDI. The fake MPD218 is the only port; tests that need it connected select it in the config.
@@ -2624,14 +2687,16 @@ fn drag_tile(harness: &mut Harness<'_, AppWindows>, from: &str, to: &str, after:
 /// Drags the tile (or list row) `from` to `end` and drops it there.
 fn drag_to(harness: &mut Harness<'_, AppWindows>, from: &str, end: Pos2) {
     let start = harness.get_by_label_contains(&tile(from)).rect().center();
+    // A late background wake-up can add repaints; fixed steps don't depend on how quickly the
+    // harness settles.
     harness.hover_at(start);
-    harness.run();
+    harness.run_steps(8);
     harness.drag_at(start);
-    harness.run();
+    harness.run_steps(8);
     harness.hover_at(start + Vec2::new(20.0, 0.0));
-    harness.run();
+    harness.run_steps(8);
     harness.hover_at(end);
-    harness.run();
+    harness.run_steps(8);
     // Not `drop_at`: the pointer stays where it was released, like a real mouse.
     harness.event(eframe::egui::Event::PointerButton {
         pos: end,
@@ -2639,7 +2704,7 @@ fn drag_to(harness: &mut Harness<'_, AppWindows>, from: &str, end: Pos2) {
         pressed: false,
         modifiers: Modifiers::NONE,
     });
-    harness.run();
+    harness.run_steps(8);
 }
 
 fn left_of(harness: &Harness<'_, AppWindows>, name: &str) -> f32 {

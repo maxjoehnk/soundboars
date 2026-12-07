@@ -1,3 +1,4 @@
+#![cfg(target_os = "linux")]
 //! End-to-end tests of `PipeWireRecorder` against a real PipeWire daemon: it records an input
 //! device (a fake microphone) and what's playing on the default sink into WAV files, and leaves
 //! nothing behind when cancelled. Runs only with `SOUNDBOARS_REQUIRE_PIPEWIRE=1` (see

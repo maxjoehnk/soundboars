@@ -1,10 +1,11 @@
 //! Global hotkeys: [`HotkeyBackend`] registers the app's [`Binding`]s with the desktop and reports
-//! presses as [`HotkeyEvent`]s. Two backends: the XDG GlobalShortcuts portal ([`portal`]) and X11
-//! key grabs ([`x11`]).
+//! presses as [`HotkeyEvent`]s. On Linux: the XDG GlobalShortcuts portal or X11 key grabs. On
+//! macOS: Carbon hot keys through `global-hotkey`.
 
 pub mod hotkey;
+#[cfg(target_os = "linux")]
 pub mod portal;
-pub mod x11;
+pub mod system;
 
 use std::sync::{Arc, mpsc};
 
@@ -118,17 +119,27 @@ pub trait HotkeyBackend: Send {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BackendKind {
-    /// The XDG GlobalShortcuts portal.
+    /// The XDG GlobalShortcuts portal (Linux only).
     Portal,
     /// X11 key grabs with `global-hotkey`; only fire while an X11 window has focus on Wayland.
     X11,
+    /// Carbon hot keys on macOS.
+    Mac,
     Off,
 }
 
 impl BackendKind {
-    /// The portal on Wayland, X11 otherwise.
+    /// The portal on Wayland and macOS's system backend; X11 otherwise.
     pub fn default_for(wayland: bool) -> Self {
-        if wayland { Self::Portal } else { Self::X11 }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = wayland;
+            Self::Mac
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            if wayland { Self::Portal } else { Self::X11 }
+        }
     }
 
     /// [`Self::default_for`] the current session (`$WAYLAND_DISPLAY`).
@@ -142,14 +153,35 @@ pub fn start(
     kind: BackendKind,
     events: EventSink,
 ) -> Result<Option<Box<dyn HotkeyBackend>>, String> {
-    Ok(match kind {
-        BackendKind::Portal => {
-            let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
-            Some(Box::new(portal::PortalBackend::start(events, &desktop)?))
+    match kind {
+        BackendKind::Off => Ok(None),
+        BackendKind::Mac => Ok(Some(Box::new(system::SystemBackend::start(events)?))),
+        BackendKind::X11 => {
+            #[cfg(target_os = "macos")]
+            {
+                let _ = events;
+                Err("X11 hotkeys are not available on macOS.".to_owned())
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                Ok(Some(Box::new(system::SystemBackend::start(events)?)))
+            }
         }
-        BackendKind::X11 => Some(Box::new(x11::X11Backend::start(events)?)),
-        BackendKind::Off => None,
-    })
+        BackendKind::Portal => {
+            #[cfg(target_os = "linux")]
+            {
+                let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+                Ok(Some(Box::new(portal::PortalBackend::start(
+                    events, &desktop,
+                )?)))
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                let _ = events;
+                Err("The XDG portal is not available on this platform.".to_owned())
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -158,8 +190,16 @@ mod tests {
 
     #[test]
     fn the_default_backend_depends_on_the_session() {
-        assert_eq!(BackendKind::default_for(true), BackendKind::Portal);
-        assert_eq!(BackendKind::default_for(false), BackendKind::X11);
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(BackendKind::default_for(true), BackendKind::Mac);
+            assert_eq!(BackendKind::default_for(false), BackendKind::Mac);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            assert_eq!(BackendKind::default_for(true), BackendKind::Portal);
+            assert_eq!(BackendKind::default_for(false), BackendKind::X11);
+        }
     }
 
     #[test]

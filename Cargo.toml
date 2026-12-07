@@ -4,26 +4,21 @@ version = "0.1.0"
 license = "GPL-3.0-only"
 edition = "2024"
 rust-version = "1.89"
-description = "A PipeWire soundboard that injects sounds into voice chat applications"
+description = "A soundboard that injects sounds into voice chat applications"
 publish = false
 
 [dependencies]
 anyhow = "1"
-ashpd = { version = "0.14", default-features = false, features = ["async-io", "global_shortcuts"] }
 bytemuck = "1"
 directories = "6"
 eframe = "0.37"
 # Bundles egui's emoji/icon fonts, so the icons in labels (⟳, ⚙, ⏹, …) render without system fonts.
 egui = { version = "0.37", default-features = false, features = ["monochrome_emoji_fonts"] }
-futures-channel = "0.3"
-futures-util = { version = "0.3", default-features = false }
 global-hotkey = "0.10"
 midir = "0.11"
 # Cancelling a URL download kills yt-dlp's process group.
 libc = "0.2"
 notify = "8"
-pipewire = { version = "0.10", features = ["v0_3_49"] }
-rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 rtrb = "0.4"
 rubato = "5"
 serde = { version = "1", features = ["derive"] }
@@ -34,9 +29,6 @@ thiserror = "2"
 toml = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-# Parses the JSON values of PipeWire's `default` metadata (which node is the default source).
-serde_json = "1"
-# Recordings are written as WAV.
 hound = "3"
 # Deleted sounds go to the desktop's trash.
 trash = "5"
@@ -48,10 +40,27 @@ sha2 = "0.11"
 jiff = { version = "1", default-features = false, features = ["std"] }
 getrandom = "0.4"
 
-[dev-dependencies]
-egui_kittest = { version = "0.37", features = ["eframe"] }
+[target.'cfg(target_os = "macos")'.dependencies]
+# CoreAudio output, capture and system-audio loopback (macOS 14.6+).
+cpal = "0.18"
+# Native NSOpenPanel folder chooser.
+rfd = { version = "0.17", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "0.14", default-features = false, features = ["async-io", "global_shortcuts"] }
+futures-channel = "0.3"
+futures-util = { version = "0.3", default-features = false }
+pipewire = { version = "0.10", features = ["v0_3_49"] }
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
+# Parses the JSON values of PipeWire's `default` metadata (which node is the default source).
+serde_json = "1"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
 # The mock GlobalShortcuts portal in tests/portal_hotkeys.rs (same zbus as ashpd).
 zbus = { version = "6", default-features = false, features = ["default-rt", "service"] }
+
+[dev-dependencies]
+egui_kittest = { version = "0.37", features = ["eframe"] }
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

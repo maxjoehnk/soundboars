@@ -1,3 +1,4 @@
+#![cfg(target_os = "linux")]
 //! The X11 hotkey backend on the container's Xvfb: grabs key combinations and sees them pressed
 //! with `xdotool` (Xvfb's keymap has no F13 and up). Runs only with
 //! `SOUNDBOARS_REQUIRE_PIPEWIRE=1` (`scripts/test-headless.sh`), so it never grabs keys on the
@@ -8,7 +9,7 @@ mod common;
 use std::process::Command;
 use std::sync::mpsc;
 
-use soundboars::hotkeys::x11::X11Backend;
+use soundboars::hotkeys::system::SystemBackend;
 use soundboars::hotkeys::{Binding, EventSink, HotkeyBackend, HotkeyEvent};
 
 fn binding(id: &str, hotkey: Option<&str>) -> Binding {
@@ -39,7 +40,7 @@ fn grabbed_keys_are_reported_as_presses_and_releases() {
         return;
     }
     let (sender, events) = mpsc::channel();
-    let mut backend = X11Backend::start(EventSink::channel(sender)).expect("X11 backend");
+    let mut backend = SystemBackend::start(EventSink::channel(sender)).expect("X11 backend");
     backend.register(&[
         binding("stop-all", None),
         binding("play-airhorn", Some("Ctrl+Shift+F12")),

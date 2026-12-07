@@ -281,11 +281,19 @@ impl Running {
             .process_group(0)
             .spawn()?;
         let (sender, output) = mpsc::channel();
-        if let Some(stdout) = child.stdout.take() {
-            forward_lines(stdout, sender.clone(), Output::Stdout)?;
-        }
-        if let Some(stderr) = child.stderr.take() {
-            forward_lines(stderr, sender, Output::Stderr)?;
+        let forwarding = (|| {
+            if let Some(stdout) = child.stdout.take() {
+                forward_lines(stdout, sender.clone(), Output::Stdout)?;
+            }
+            if let Some(stderr) = child.stderr.take() {
+                forward_lines(stderr, sender, Output::Stderr)?;
+            }
+            Ok::<(), std::io::Error>(())
+        })();
+        if let Err(error) = forwarding {
+            kill_process_group(&child);
+            let _ = child.wait();
+            return Err(error);
         }
         Ok(Self {
             child,
@@ -346,6 +354,9 @@ fn kill_process_group(child: &Child) {
     let Ok(group) = libc::pid_t::try_from(child.id()) else {
         return;
     };
+    if group <= 0 {
+        return;
+    }
     // SAFETY: `kill` takes no pointers; a negative PID addresses the child's process group, which
     // `process_group(0)` made its own and which can't be reused while the child isn't reaped.
     let result = unsafe { libc::kill(-group, libc::SIGKILL) };
@@ -353,6 +364,9 @@ fn kill_process_group(child: &Child) {
         tracing::warn!("could not stop yt-dlp: {}", std::io::Error::last_os_error());
     }
 }
+
+/// The longest output line kept; a malicious page can make yt-dlp print huge lines.
+const MAX_LINE_BYTES: usize = 8 * 1024;
 
 /// Sends each line of `pipe` (lossily decoded) on a thread of its own until the pipe closes.
 fn forward_lines(
@@ -363,8 +377,8 @@ fn forward_lines(
     thread::Builder::new()
         .name("yt-dlp-output".to_owned())
         .spawn(move || {
-            for line in BufReader::new(pipe).split(b'\n') {
-                let Ok(line) = line else { return };
+            let mut reader = BufReader::new(pipe);
+            while let Ok(Some(line)) = read_line(&mut reader, MAX_LINE_BYTES) {
                 let line = String::from_utf8_lossy(&line).trim_end().to_owned();
                 if sender.send(wrap(line)).is_err() {
                     return;
@@ -372,6 +386,39 @@ fn forward_lines(
             }
         })?;
     Ok(())
+}
+
+/// Reads one `\n`-terminated line but keeps at most `max` bytes; the rest of an overlong line is
+/// read and discarded. `None` at end of input.
+fn read_line(reader: &mut impl BufRead, max: usize) -> std::io::Result<Option<Vec<u8>>> {
+    let max = max.max(1);
+    let mut line = Vec::new();
+    let mut any = false;
+    let mut truncated = false;
+    loop {
+        let buf = reader.fill_buf()?;
+        if buf.is_empty() {
+            if truncated {
+                line.extend_from_slice(" …".as_bytes());
+            }
+            return Ok(any.then_some(line));
+        }
+        any = true;
+        let newline = buf.iter().position(|&byte| byte == b'\n');
+        let end = newline.unwrap_or(buf.len());
+        let take = end.min(max - line.len());
+        line.extend_from_slice(&buf[..take]);
+        if take < end {
+            truncated = true;
+        }
+        reader.consume(newline.map_or(end, |position| position + 1));
+        if newline.is_some() {
+            if truncated {
+                line.extend_from_slice(" …".as_bytes());
+            }
+            return Ok(Some(line));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -585,5 +632,21 @@ soundboars-done /s/out/tone.mp3";
         }
         assert_eq!(tracker.stderr.len(), STDERR_LINES);
         assert_eq!(tracker.stderr.back().map(String::as_str), Some("99"));
+    }
+
+    #[test]
+    fn long_output_lines_are_truncated() {
+        let mut data = vec![b'a'; 20_000];
+        data.extend_from_slice(b"\nshort\n");
+        let mut reader = std::io::BufReader::new(std::io::Cursor::new(data));
+
+        let line = read_line(&mut reader, 10).expect("read").expect("line");
+        assert_eq!(line.len(), 10 + " …".len());
+        assert!(line.starts_with(b"aaaaaaaaaa"));
+        assert_eq!(
+            read_line(&mut reader, 10).expect("read"),
+            Some(b"short".to_vec())
+        );
+        assert!(read_line(&mut reader, 10).expect("read").is_none());
     }
 }

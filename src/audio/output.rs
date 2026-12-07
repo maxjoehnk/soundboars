@@ -13,8 +13,8 @@ use spa::param::audio::{AudioFormat, AudioInfoRaw, MAX_CHANNELS};
 use spa::pod::serialize::PodSerializer;
 use spa::pod::{Object, Pod, Value};
 
-use super::AudioError;
 use super::format::{CHANNELS, SAMPLE_RATE};
+use super::{AudioError, Render};
 
 pub const INJECT_NODE_NAME: &str = "soundboars-inject";
 pub const LOCAL_NODE_NAME: &str = "soundboars-local";
@@ -45,10 +45,6 @@ pub const LOCAL: StreamConfig = StreamConfig {
 };
 
 const FRAME_BYTES: usize = CHANNELS * size_of::<f32>();
-
-/// Fills interleaved stereo f32 frames. Runs on PipeWire's real-time data thread: it must not
-/// allocate, lock, log or block.
-pub type Render = Box<dyn FnMut(&mut [f32]) + Send>;
 
 pub struct OutputStream {
     stream: StreamRc,

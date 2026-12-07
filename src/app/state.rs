@@ -245,7 +245,18 @@ impl AppState {
 
     /// The hotkey backend to use: the one chosen in the settings, else the session's default.
     pub fn hotkey_backend(&self) -> BackendKind {
-        (self.config.settings.hotkey_backend).unwrap_or(self.default_hotkey_backend)
+        let configured =
+            (self.config.settings.hotkey_backend).unwrap_or(self.default_hotkey_backend);
+        // A config written on the other platform names a backend this one doesn't have.
+        #[cfg(target_os = "macos")]
+        if matches!(configured, BackendKind::X11 | BackendKind::Portal) {
+            return BackendKind::Mac;
+        }
+        #[cfg(not(target_os = "macos"))]
+        if configured == BackendKind::Mac {
+            return self.default_hotkey_backend;
+        }
+        configured
     }
 
     /// Selects a tab, keeping the selection in range after tabs were removed.
@@ -558,10 +569,22 @@ mod tests {
     #[test]
     fn the_settings_choose_the_hotkey_backend_or_the_default() {
         let mut f = fixture();
-        f.state.default_hotkey_backend = BackendKind::Portal;
-        assert_eq!(f.state.hotkey_backend(), BackendKind::Portal);
+        #[cfg(target_os = "macos")]
+        let default = BackendKind::Mac;
+        #[cfg(not(target_os = "macos"))]
+        let default = BackendKind::Portal;
+        f.state.default_hotkey_backend = default;
+        assert_eq!(f.state.hotkey_backend(), default);
         f.state.config.settings.hotkey_backend = Some(BackendKind::Off);
         assert_eq!(f.state.hotkey_backend(), BackendKind::Off);
+
+        // A setting saved on the other platform falls back to this one's default.
+        #[cfg(target_os = "macos")]
+        let other_platform = BackendKind::X11;
+        #[cfg(not(target_os = "macos"))]
+        let other_platform = BackendKind::Mac;
+        f.state.config.settings.hotkey_backend = Some(other_platform);
+        assert_eq!(f.state.hotkey_backend(), default);
     }
 
     #[test]

@@ -11,27 +11,27 @@ use super::controller::{Controller, EngineEvent, Message, PlayRequest, Playing, 
 use super::decode::decode_file;
 use super::loader::SoundCache;
 use super::mixer::{Mixer, Retrigger};
-use super::service::{PipeWireService, Renders};
+use super::{AudioService, Renders};
 
 /// How often the control thread collects finished voices while sounds play.
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
-/// Plays sounds into the call (`soundboars-inject`, linked into an app or the virtual microphone)
-/// and, if enabled, on the default sink
-/// (`soundboars-local`). Every call returns right away; results arrive as [`EngineEvent`]s.
-/// Dropping the engine stops playback, unlinks and disconnects from PipeWire.
+/// Plays sounds into the call (the linked app or virtual microphone on Linux, the chosen output
+/// device on macOS) and, if enabled, on the default output. Every call returns right away;
+/// results arrive as [`EngineEvent`]s. Dropping the engine stops playback and disconnects from the
+/// audio backend.
 pub struct AudioEngine {
     messages: mpsc::Sender<Message>,
     events: mpsc::Receiver<EngineEvent>,
     playing: Arc<Mutex<Vec<Playing>>>,
     control: Option<JoinHandle<()>>,
     // Dropped after the control thread has stopped (see `Drop`).
-    pipewire: PipeWireService,
+    audio: AudioService,
 }
 
 impl AudioEngine {
-    /// Connects to PipeWire and starts both output streams. Call and local volume start at `1.0`,
-    /// local playback is enabled and sounds overlap ([`Retrigger::Overlap`]).
+    /// Connects to the audio backend and starts both output streams. Call and local volume start
+    /// at `1.0`, local playback is enabled and sounds overlap ([`Retrigger::Overlap`]).
     pub fn start() -> Result<Self, AudioError> {
         let (messages, message_rx) = mpsc::channel();
         let (event_tx, events) = mpsc::channel();
@@ -41,7 +41,7 @@ impl AudioEngine {
             inject: Box::new(move |out: &mut [f32]| inject.render(out)),
             local: Box::new(move |out: &mut [f32]| local.render(out)),
         };
-        let pipewire = PipeWireService::start(renders, forward(&messages, Message::PipeWire))?;
+        let audio = AudioService::start(renders, forward(&messages, Message::PipeWire))?;
         let cache = SoundCache::new(decode_file, forward(&messages, Message::Decoded))?;
         let playing = Arc::default();
         let controller = Controller::new(
@@ -59,7 +59,7 @@ impl AudioEngine {
             events,
             playing,
             control: Some(control),
-            pipewire,
+            audio,
         })
     }
 
@@ -137,20 +137,21 @@ impl AudioEngine {
     /// Links the inject stream into the recording stream `node_id` (see
     /// [`EngineEvent::RecordingApps`]), replacing any previous target.
     pub fn link_to(&self, node_id: u32) {
-        self.pipewire.link_to(node_id);
+        self.audio.link_to(node_id);
         self.send(Message::SetTarget(Some(node_id)));
     }
 
-    /// Sends sounds and the user's microphone through the virtual microphone "SoundBoars
-    /// Microphone" (see [`EngineEvent::Microphone`]), replacing any previous target.
+    /// Sends sounds through the platform's virtual target: the "SoundBoars Microphone" node on
+    /// Linux, or the first virtual output device (BlackHole, …) with the default microphone mixed
+    /// in on macOS (see [`EngineEvent::Microphone`]), replacing any previous target.
     pub fn use_virtual_mic(&self) {
-        self.pipewire.use_virtual_mic();
+        self.audio.use_virtual_mic();
         // Consumers of the virtual microphone downmix by averaging, so no compensation is needed.
         self.send(Message::SetTarget(None));
     }
 
     pub fn unlink(&self) {
-        self.pipewire.unlink();
+        self.audio.unlink();
         self.send(Message::SetTarget(None));
     }
 

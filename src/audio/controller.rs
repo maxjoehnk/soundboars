@@ -8,14 +8,13 @@ use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::Event;
 use super::decode::{DecodeError, Samples};
 use super::format::{CHANNELS, SAMPLE_RATE};
-use super::graph::{RecordingApp, Source};
 use super::level::gain_db;
-use super::link_plan::sums_channels;
 use super::loader::{Decoded, SoundCache};
 use super::mixer::{Command, MixerHandle, Play, Retrigger, SoundId, VoiceId};
-use super::service::Event;
+use super::target::{RecordingApp, Source, sums_channels};
 use super::waveform::Waveform;
 
 /// The sound id of previews: unlike the board's clips, all previews count as one sound.
@@ -177,6 +176,8 @@ pub struct Controller {
     call_volume: f32,
     local_volume: f32,
     local_enabled: bool,
+    /// The target is also the default output, so only one mixer may play a sound.
+    shared_target: bool,
     retrigger: Retrigger,
     target: Option<u32>,
     apps: Vec<RecordingApp>,
@@ -213,6 +214,7 @@ impl Controller {
             call_volume: 1.0,
             local_volume: 1.0,
             local_enabled: true,
+            shared_target: false,
             retrigger: Retrigger::default(),
             target: None,
             apps: Vec::new(),
@@ -458,13 +460,25 @@ impl Controller {
     fn send_play(&mut self, play: Play, destination: Destination) -> u8 {
         match destination {
             Destination::Everywhere => {
-                let mut mixers = u8::from(self.send_inject(Command::Play(play.clone())));
-                if self.local_enabled {
-                    mixers += u8::from(self.send_local(Command::Play(play)));
+                if self.shared_target {
+                    // The backend plays the call mix on the shared device; a local copy would be
+                    // discarded there (and its volume/checkbox don't describe that device).
+                    u8::from(self.send_inject(Command::Play(play)))
+                } else {
+                    let mut mixers = u8::from(self.send_inject(Command::Play(play.clone())));
+                    if self.local_enabled {
+                        mixers += u8::from(self.send_local(Command::Play(play)));
+                    }
+                    mixers
                 }
-                mixers
             }
-            Destination::Preview => u8::from(self.send_local(Command::Play(play))),
+            Destination::Preview => {
+                if self.shared_target {
+                    u8::from(self.send_inject(Command::Play(play)))
+                } else {
+                    u8::from(self.send_local(Command::Play(play)))
+                }
+            }
         }
     }
 
@@ -490,6 +504,10 @@ impl Controller {
     fn stop_preview(&mut self) {
         self.waiting
             .retain(|request| request.destination != Destination::Preview);
+        if self.shared_target {
+            // A preview may have started on either mixer before the target shared a device.
+            self.send_inject(Command::Stop(PREVIEW_SOUND));
+        }
         self.send_local(Command::Stop(PREVIEW_SOUND));
     }
 
@@ -522,6 +540,7 @@ impl Controller {
             }
             Event::Microphone(microphone) => self.emit(EngineEvent::Microphone(microphone)),
             Event::Sources(sources) => self.emit(EngineEvent::Sources(sources)),
+            Event::SharedTarget(shared) => self.shared_target = shared,
             Event::Error(message) => self.emit(EngineEvent::Error(message)),
         }
     }
@@ -658,7 +677,7 @@ mod tests {
     use rtrb::{Consumer, Producer, RingBuffer};
 
     use super::*;
-    use crate::audio::graph::Port;
+    use crate::audio::Port;
     use crate::audio::mixer::Finished;
 
     const TIMEOUT: Duration = Duration::from_secs(5);
@@ -822,6 +841,38 @@ mod tests {
         assert_eq!(playing.path, Path::new("a.wav"));
         assert_eq!(playing.duration, Duration::from_secs(1));
         assert_eq!(fixture.playing(), std::slice::from_ref(playing));
+    }
+
+    #[test]
+    fn a_shared_target_plays_on_the_inject_mixer_only() {
+        let mut fixture = Fixture::new();
+        fixture.send(Message::PipeWire(Event::SharedTarget(true)));
+        fixture.play("a.wav", None);
+        assert_eq!(fixture.inject.plays().len(), 1);
+        assert!(fixture.local.plays().is_empty());
+
+        fixture.send(Message::PipeWire(Event::SharedTarget(false)));
+        fixture.play("a.wav", None);
+        assert_eq!(fixture.inject.plays().len(), 1);
+        assert_eq!(fixture.local.plays().len(), 1);
+    }
+
+    #[test]
+    fn a_shared_target_previews_on_the_inject_mixer() {
+        let mut fixture = Fixture::new();
+        fixture.send(Message::PipeWire(Event::SharedTarget(true)));
+        fixture.send(Message::Play(PlayRequest {
+            path: "a.wav".into(),
+            clip: 0,
+            trim: None,
+            volume: 0.5,
+            destination: Destination::Preview,
+        }));
+        if !fixture.controller.waiting.is_empty() {
+            fixture.finish_decode();
+        }
+        assert_eq!(fixture.inject.plays().len(), 1);
+        assert!(fixture.local.plays().is_empty());
     }
 
     #[test]

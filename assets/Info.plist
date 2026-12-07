@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleDisplayName</key>
+    <string>SoundBoars</string>
+    <key>CFBundleExecutable</key>
+    <string>soundboars</string>
+    <key>CFBundleIconFile</key>
+    <string>SoundBoars</string>
+    <key>CFBundleIdentifier</key>
+    <string>me.maxjoehnk.soundboars</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>SoundBoars</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>0.1.0</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.utilities</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.6</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>SoundBoars mixes your microphone into the virtual audio device your call uses.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>SoundBoars records what's playing on your default output as a sound.</string>
+</dict>
+</plist>

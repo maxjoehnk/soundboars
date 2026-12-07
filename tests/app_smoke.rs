@@ -1,3 +1,4 @@
+#![cfg(target_os = "linux")]
 //! Smoke tests of the real `soundboars` binary: it opens its window on the container's Xvfb, starts
 //! the audio engine against the headless PipeWire, and either relinks to the remembered target app
 //! from its config or (by default) creates the virtual microphone. Runs only with

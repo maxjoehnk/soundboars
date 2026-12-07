@@ -1,3 +1,4 @@
+#![cfg(target_os = "linux")]
 //! The portal hotkey backend against a mock `org.freedesktop.portal.Desktop` (GlobalShortcuts and
 //! the host app registry) on the container's private D-Bus session bus. Runs only with
 //! `SOUNDBOARS_REQUIRE_PIPEWIRE=1` (`scripts/test-headless.sh`), so it never claims the portal's

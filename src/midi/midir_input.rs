@@ -1,11 +1,10 @@
-//! [`MidiInput`] on the ALSA sequencer through `midir`.
+//! [`MidiInput`] through `midir`: CoreMIDI on macOS, the ALSA sequencer on Linux.
 
 use super::{Connection, MidiError, MidiInput, MidiPort, OnMessage};
 
-/// The ALSA sequencer client name SoundBoars shows up as.
+/// The client name SoundBoars shows up as.
 const CLIENT_NAME: &str = "SoundBoars";
-
-/// Lists ports with one sequencer client, opened on first use (and again after it failed); every
+/// Lists ports with one client, opened on first use (and again after it failed); every
 /// connection gets a client of its own, as `midir` requires.
 #[derive(Default)]
 pub struct MidirInput {

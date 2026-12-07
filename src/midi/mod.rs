@@ -1,6 +1,6 @@
-//! MIDI triggers: listening to MIDI input ports (`midir`, ALSA sequencer), turning their messages
-//! into [`MidiTrigger`]s, matching them against [`MidiBinding`]s, and following devices as they
-//! are plugged in and out. [`MidiService`] is the API the app uses.
+//! MIDI triggers: listening to MIDI input ports (`midir`: CoreMIDI on macOS, the ALSA sequencer
+//! on Linux), turning their messages into [`MidiTrigger`]s, matching them against [`MidiBinding`]s,
+//! and following devices as they are plugged in and out. [`MidiService`] is the API the app uses.
 
 mod binding;
 pub mod hotplug;
@@ -90,13 +90,13 @@ pub trait MidiInput: Send {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, thiserror::Error)]
 pub enum MidiError {
-    #[error("could not open the ALSA sequencer (/dev/snd/seq): {0}")]
+    #[error("could not open the MIDI input: {0}")]
     Init(String),
     #[error("could not connect to MIDI input {port}: {reason}")]
     Connect { port: String, reason: String },
 }
 
-/// The short name to show for a port: its device (the ALSA client name before the `:`).
+/// The short name to show for a port: its device (on Linux the ALSA client name before the `:`).
 pub fn device_name(port: &str) -> &str {
     port.split_once(':').map_or(port, |(device, _)| device)
 }

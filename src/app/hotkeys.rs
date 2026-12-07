@@ -96,6 +96,7 @@ fn slug(name: &str) -> String {
             slug.push('-');
         }
     }
+    let slug: String = slug.chars().take(48).collect();
     let slug = slug.trim_end_matches('-');
     if slug.is_empty() {
         "sound".to_owned()
@@ -172,7 +173,7 @@ impl Hotkeys {
     }
 
     fn restart(&mut self, kind: BackendKind) -> Option<String> {
-        // Stop the old backend first: the X11 one owns a process-wide event handler.
+        // Stop the old backend first: the system one owns a process-wide event handler.
         self.backend = None;
         self.registered.clear();
         self.kind = Some(kind);
@@ -346,6 +347,14 @@ mod tests {
         assert_eq!(id("sub/dir/Bruh.wav"), "play-bruh");
         assert_eq!(id("ÄÖÜ.mp3"), "play-sound");
         assert_eq!(id("Über cool.mp3"), "play-ber-cool");
+    }
+
+    #[test]
+    fn long_names_get_a_short_shortcut_id() {
+        let config = Config::default();
+        let id = unique_shortcut_id(&config, &format!("{}.wav", "a".repeat(300)));
+        assert!(id.len() <= 64, "{id}");
+        assert!(id.starts_with("play-"), "{id}");
     }
 
     #[test]

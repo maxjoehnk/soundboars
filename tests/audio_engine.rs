@@ -1,3 +1,4 @@
+#![cfg(target_os = "linux")]
 //! End-to-end tests of [`AudioEngine`] against a real PipeWire daemon: sound files must arrive in a
 //! fake voice app (`pw-record`) and on the default (null) sink. Runs only with
 //! `SOUNDBOARS_REQUIRE_PIPEWIRE=1` (see `common::pipewire_required`).

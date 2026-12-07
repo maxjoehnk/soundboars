@@ -432,7 +432,7 @@ mod tests {
         assert_eq!(
             events,
             [MidiEvent::Error(
-                "could not open the ALSA sequencer (/dev/snd/seq): no such file".to_owned()
+                "could not open the MIDI input: no such file".to_owned()
             )]
         );
     }

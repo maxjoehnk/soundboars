@@ -153,7 +153,9 @@ mod tests {
 
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut events = Vec::new();
-        while !events.contains(&FolderEvent::Listing(path.clone())) {
+        while !events.iter().any(
+            |event| matches!(event, FolderEvent::Listing(listed) if listed.ends_with("new.wav")),
+        ) {
             assert!(Instant::now() < deadline, "no event; got {events:?}");
             std::thread::sleep(Duration::from_millis(10));
             events.extend(watcher.poll());

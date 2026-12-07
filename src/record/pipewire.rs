@@ -22,7 +22,7 @@ use pw::stream::{Stream, StreamFlags, StreamRc, StreamState};
 use rtrb::{Consumer, Producer, RingBuffer};
 use spa::pod::Pod;
 
-use super::{MAX_LENGTH, RecordEvent, RecordSource, Recorder, staging_file};
+use super::{MAX_LENGTH, RecordEvent, RecordSource, Recorder, set_private, staging_file};
 use crate::audio::{CHANNELS, RECORDER_NODE_NAME, SAMPLE_RATE, format_pod};
 
 /// How often the recorded audio is written to the file and the level reported.
@@ -158,8 +158,15 @@ fn capture(
     let context = ContextRc::new(&main_loop, None).map_err(pipewire)?;
     let core = context.connect_rc(None).map_err(pipewire)?;
     let (producer, consumer) = RingBuffer::new(RING_SAMPLES);
+    if matches!(fs::symlink_metadata(staging), Ok(metadata) if metadata.file_type().is_symlink()) {
+        return Err(format!(
+            "Refusing to write through the symlink {}.",
+            staging.display()
+        ));
+    }
     let writer = hound::WavWriter::create(staging, wav_spec())
         .map_err(|error| format!("Could not create {}: {error}", staging.display()))?;
+    set_private(staging);
     let state = Rc::new(RefCell::new(Capture {
         writer: Some(writer),
         consumer,

@@ -14,8 +14,8 @@ pub struct Modifiers {
     pub ctrl: bool,
     pub alt: bool,
     pub shift: bool,
-    /// The Windows/logo key. egui doesn't report it on Linux, so it can't be recorded, only
-    /// written into the config by hand.
+    /// The Windows/logo key. egui reports it as Command on macOS; on Linux it can't be recorded,
+    /// only written into the config by hand.
     pub super_key: bool,
 }
 
@@ -37,6 +37,9 @@ impl From<egui::Modifiers> for Modifiers {
             ctrl: modifiers.ctrl,
             alt: modifiers.alt,
             shift: modifiers.shift,
+            #[cfg(target_os = "macos")]
+            super_key: modifiers.command || modifiers.mac_cmd,
+            #[cfg(not(target_os = "macos"))]
             super_key: false,
         }
     }
@@ -386,8 +389,11 @@ mod tests {
         );
         assert_eq!(pressed.map(|h| h.to_string()).as_deref(), Some("Shift+1"));
 
-        // On macOS `command` is Cmd; on Linux it mirrors Ctrl and must not add anything.
+        // On macOS `command` is Cmd, the Super key; on Linux it mirrors Ctrl.
         let pressed = Hotkey::from_key_press(Key::A, None, egui::Modifiers::COMMAND);
+        #[cfg(target_os = "macos")]
+        assert_eq!(pressed.map(|h| h.to_string()).as_deref(), Some("Super+A"));
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(pressed.map(|h| h.to_string()).as_deref(), Some("A"));
 
         assert_eq!(Hotkey::from_key_press(Key::Escape, None, ctrl_shift), None);

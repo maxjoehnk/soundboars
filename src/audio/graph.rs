@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use super::output::RECORDER_NODE_NAME;
+pub use super::target::{Port, RecordingApp, Source};
 
 /// `media.class` of a stream that records audio, i.e. an app listening to a microphone.
 pub const RECORDING_STREAM_CLASS: &str = "Stream/Input/Audio";
@@ -30,35 +31,6 @@ impl Direction {
             _ => None,
         }
     }
-}
-
-/// A port of a node, identified by its global id and its `audio.channel` (`FL`, `FR`, `MONO`, …).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Port {
-    pub id: u32,
-    pub channel: String,
-}
-
-/// An application stream that records audio, e.g. a voice chat app listening to the microphone.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RecordingApp {
-    pub node_id: u32,
-    pub app_name: String,
-    pub process_binary: Option<String>,
-    pub media_name: Option<String>,
-    pub ports: Vec<Port>,
-}
-
-/// A node that captures audio, e.g. a microphone.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Source {
-    pub node_id: u32,
-    /// `node.name`, what the `default` metadata names.
-    pub name: String,
-    /// What to show the user: `node.description`, else `node.nick`, else `node.name`.
-    pub description: String,
-    /// `priority.session`; the session manager prefers higher ones as default.
-    pub priority: i64,
 }
 
 /// The properties of a node that SoundBoars uses, parsed from its full (node-info) properties.

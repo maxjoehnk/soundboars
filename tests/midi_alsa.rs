@@ -1,3 +1,4 @@
+#![cfg(target_os = "linux")]
 //! The MIDI service against the real ALSA sequencer: a virtual output port made with `midir` plays
 //! the controller. Runs only inside the test container (`scripts/test-headless.sh`) and only when
 //! it has `/dev/snd/seq` (`scripts/in-container.sh` passes it through if the host has one), so a

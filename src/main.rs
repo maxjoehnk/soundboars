@@ -4,7 +4,7 @@
 use anyhow::Context as _;
 use eframe::egui;
 use soundboars::app::{
-    APP_ID, App, AppWindows, AudioBackend, ICON_PNG, PortalFolderPicker, Services, SystemHotkeys,
+    APP_ID, App, AppWindows, AudioBackend, ICON_PNG, Services, SystemFolderPicker, SystemHotkeys,
 };
 use soundboars::audio::AudioEngine;
 use soundboars::config::ConfigStore;
@@ -12,10 +12,13 @@ use soundboars::import::ytdlp::YtDlp;
 use soundboars::library::trash::SystemTrash;
 use soundboars::library::watch::NotifyWatcher;
 use soundboars::midi::MidirInput;
-use soundboars::record::pipewire::PipeWireRecorder;
+use soundboars::record::SystemRecorder;
 use tracing_subscriber::EnvFilter;
 
 fn main() -> anyhow::Result<()> {
+    #[cfg(target_os = "macos")]
+    add_homebrew_to_path();
+
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
@@ -27,12 +30,12 @@ fn main() -> anyhow::Result<()> {
     let services = Services {
         audio: start_audio(),
         watcher: Box::new(NotifyWatcher::new().context("could not watch folders")?),
-        folder_picker: Box::new(PortalFolderPicker),
+        folder_picker: Box::new(SystemFolderPicker),
         hotkeys: Box::new(SystemHotkeys),
         config,
         midi: Box::new(MidirInput::default()),
         downloader: Box::new(YtDlp::new()),
-        recorder: Box::new(PipeWireRecorder::new()),
+        recorder: Box::new(SystemRecorder::new()),
         trash: Box::new(SystemTrash),
     };
     let icon = eframe::icon_data::from_png_bytes(ICON_PNG).context("invalid window icon")?;
@@ -60,5 +63,28 @@ fn start_audio() -> Result<Box<dyn AudioBackend>, String> {
             tracing::error!("could not start the audio engine: {error}");
             Err(error.to_string())
         }
+    }
+}
+
+/// A bundle opened from Finder gets a minimal `PATH`, which misses Homebrew's `yt-dlp` and
+/// `ffmpeg`. Put them in front before anything spawns a tool.
+#[cfg(target_os = "macos")]
+fn add_homebrew_to_path() {
+    use std::env;
+    use std::path::PathBuf;
+
+    let mut path: Vec<PathBuf> = [
+        PathBuf::from("/opt/homebrew/bin"),
+        PathBuf::from("/usr/local/bin"),
+    ]
+    .into_iter()
+    .filter(|dir| dir.is_dir())
+    .collect();
+    if let Some(existing) = env::var_os("PATH") {
+        path.extend(env::split_paths(&existing));
+    }
+    if let Ok(joined) = env::join_paths(path) {
+        // SAFETY: this runs before the app spawns any thread or process.
+        unsafe { env::set_var("PATH", joined) };
     }
 }

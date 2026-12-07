@@ -14,7 +14,7 @@ if [[ "${SOUNDBOARS_HOST_MIDI:-0}" == 1 && -e /dev/snd/seq ]]; then
 fi
 exec docker run --rm \
   --user "$(id -u):$(id -g)" \
-  "${devices[@]}" \
+  ${devices[@]+"${devices[@]}"} \
   -e CARGO_HOME=/work/.ci-cargo -e HOME=/tmp \
   -v "$PWD:/work" -w /work \
   "$image" "$@"

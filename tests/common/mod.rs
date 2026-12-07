@@ -152,7 +152,7 @@ pub fn wait_for_app(events: &mpsc::Receiver<Event>, binary: &str) -> RecordingAp
                     return app;
                 }
             }
-            Ok(Event::Microphone(_) | Event::Sources(_)) => {}
+            Ok(Event::Microphone(_) | Event::Sources(_) | Event::SharedTarget(_)) => {}
             Ok(Event::Error(message)) => panic!("PipeWire error: {message}"),
             Err(_) => panic!("{binary} did not show up as a recording app"),
         }

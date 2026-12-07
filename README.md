@@ -1,17 +1,28 @@
 # SoundBoars
 
-A soundboard for Linux. It plays sounds on your speakers **and** into your voice chats (Discord,
-Teams, Mumble, a browser call, …) through PipeWire: pick "SoundBoars Microphone" as the input
-device in the call app and it carries your real microphone plus the sounds.
+A soundboard for Linux and macOS. It plays sounds on your speakers **and** into your voice chats
+(Discord, Teams, Mumble, a browser call, …).
+
+On **Linux** it uses PipeWire: pick "SoundBoars Microphone" as the input device in the call app and
+it carries your real microphone plus the sounds.
+
+On **macOS** it uses CoreAudio. A virtual audio device (recommended:
+[BlackHole 2ch](https://existential.audio/blackhole/), `brew install blackhole-2ch`) appears in
+SoundBoars' "Inject into" picker as the **virtual microphone**; select that same device as the
+microphone in your call. SoundBoars mixes your default microphone and the sounds into it, and keeps
+playing everything locally on your normal output.
 
 ## Features
 
 - Folders as tabs: add a folder and its sounds show up as tiles; changes on disk appear live. The
   sounds' settings are saved in the folder, so they sync with it.
-- A virtual microphone, "SoundBoars Microphone", that mixes your default microphone (it follows
-  changes of the default) with the sounds. Your real microphone is only opened while an app
-  records the virtual one. Alternatively (the "Inject into" picker) sounds can be linked straight
-  into one app's recording stream; that app is remembered and relinked when it restarts.
+- Sounds go into calls through a virtual device that also carries your real microphone. On Linux
+  it is "SoundBoars Microphone", created while SoundBoars runs (your real microphone is only opened
+  while an app records it); on macOS it is BlackHole (or another loopback driver), with the default
+  microphone mixed in while it is the target.
+- Alternatively, pick any output device in the "Inject into" picker (on Linux: one app's recording
+  stream, which is remembered and relinked when the app restarts). Local playback still goes to
+  your default output; selecting the default output itself doesn't double the sound.
 - Separate volumes for the call and local playback; local playback can be turned off.
 - Non-destructive trimming with a waveform editor, per-sound volume, preview.
 - Tiles you can rename, color and drag into your own order; the files on disk stay untouched.
@@ -23,17 +34,19 @@ device in the call app and it carries your real microphone plus the sounds.
   name, trim, volume, color, hotkey and MIDI binding.
 - Delete sounds from the board: a clip of a file with more clips only goes from the board; the
   last one moves the file to the trash (after asking).
-- Global hotkeys (XDG GlobalShortcuts portal or X11) and MIDI controllers (learn mode, hotplug).
-  Both work while the window is hidden or on another workspace.
+- Global hotkeys (XDG GlobalShortcuts portal or X11 on Linux, Carbon hot keys on macOS) and MIDI
+  controllers (learn mode, hotplug). Both work while the window is hidden or on another workspace.
 - "Stop all" button, hotkey and MIDI binding.
 - Import sounds from YouTube or any other site yt-dlp supports, then trim them. Age-restricted or
   members-only videos work with your browser's cookies (see below).
 - Record sounds from your microphone, any other input device or what's playing on your speakers
-  (desktop audio) into a tab's folder as WAV, then trim them.
+  into a tab's folder as WAV, then trim them.
 
 ## Requirements
 
-- Linux with PipeWire (WirePlumber as session manager).
+**Linux**
+
+- PipeWire with WirePlumber.
 - For URL import: `yt-dlp`, `ffmpeg` and `ffprobe` on `$PATH` (the button is disabled otherwise).
 - For global hotkeys: an XDG desktop portal with GlobalShortcuts (KDE, GNOME, Hyprland, …) or an
   X11 session. The X11 backend can't see key presses while a Wayland window has focus.
@@ -44,12 +57,29 @@ Build dependencies (Debian/Ubuntu names): a Rust toolchain, `pkg-config`, `clang
 `libwayland-dev`, X11 headers (`libx11-dev`, `libxi-dev`, `libxtst-dev`). `ci/Dockerfile` has the
 full list.
 
+**macOS**
+
+- macOS 14.6 or newer (CoreAudio process taps; "what's playing" recording needs them).
+- For calls: a virtual audio device such as BlackHole (`brew install blackhole-2ch`). Any output
+  device can be the target, but only a loopback device is something a call app can record.
+- Microphone permission for the virtual microphone and recording; "System Audio Recording"
+  permission for recording what's playing. Grant both when macOS asks (the bundled app in
+  `target/SoundBoars.app` keeps the grants; a bare binary inherits the terminal's).
+- For URL import: `yt-dlp`, `ffmpeg` and `ffprobe` (`brew install yt-dlp ffmpeg`).
+
 ## Using it in calls
 
-Start SoundBoars, then select **SoundBoars Microphone** as the microphone/input device in your call
-app. The device exists only while SoundBoars runs. The tooltip of the "Inject into" picker shows
-which real microphone is mixed in. If sounds get filtered out, turn off the call app's noise
-suppression (e.g. Krisp in Discord).
+**Linux:** start SoundBoars, then select **SoundBoars Microphone** as the microphone/input device
+in your call app. The device exists only while SoundBoars runs. The tooltip of the "Inject into"
+picker shows which real microphone is mixed in. If sounds get filtered out, turn off the call
+app's noise suppression (e.g. Krisp in Discord).
+
+**macOS:** install BlackHole, start SoundBoars and leave **🎤 Virtual microphone** selected — this
+entry writes the sounds **and** your default microphone into the virtual device. Then select
+**BlackHole 2ch** as the microphone/input device in your call app. Picking BlackHole as a plain
+output device in the list sends only the sounds (no microphone). Local playback on your normal
+output keeps working either way. If sounds get filtered out, turn off the call app's noise
+suppression.
 
 ## Build and run
 
@@ -58,7 +88,16 @@ cargo build --release
 ./target/release/soundboars
 ```
 
-The settings and the list of tabs live in `~/.config/soundboars/config.toml` (`$SOUNDBOARS_CONFIG`
+On macOS, build a proper `.app` (recommended: the Info.plist carries the microphone/system-audio
+usage descriptions and an ad-hoc signature):
+
+```sh
+scripts/macos-bundle.sh
+open target/SoundBoars.app
+```
+
+The settings and the list of tabs live in `~/.config/soundboars/config.toml` on Linux and in
+`~/Library/Application Support/me.maxjoehnk.soundboars/config.toml` on macOS (`$SOUNDBOARS_CONFIG`
 overrides it). Everything about a tab's sounds (names, colors, trims, volumes, categories, order,
 hotkeys and MIDI bindings) lives in a hidden `.soundboars.toml` in its folder, so syncing the folder
 between devices (Syncthing, Nextcloud, …) brings the settings along; changes arriving while
@@ -69,18 +108,18 @@ decides which version wins. Logs go to stderr; `RUST_LOG=debug` shows more.
 
 Some videos only download while you're logged in. Choose your browser in **Settings → Cookies from
 browser** and yt-dlp reads its cookies (`--cookies-from-browser`). Without a profile it takes the
-most recently used one; a profile name or path picks another. A path also works for Firefox forks
-(e.g. `~/.librewolf/<profile>`) and for Flatpak/Snap installs of Chromium-based browsers (Firefox
-from Flatpak or Snap is found on its own).
+most recently used one; a profile name or path picks another.
 
-Chromium-based browsers (Chrome, Chromium, Brave, Edge, Opera, Vivaldi, Whale) encrypt their
-cookies with a key from the desktop's keyring. yt-dlp picks the keyring from the desktop: KWallet
-on KDE (needs `kwallet-query`), GNOME Keyring on GNOME and similar desktops (needs Python's
-`secretstorage` module), none on desktops it doesn't know (e.g. Hyprland). If it can't get the
-key, the download fails with yt-dlp's error, or the cookies can't be decrypted; Firefox's
-cookies aren't encrypted.
+On Linux, a path also works for Firefox forks (e.g. `~/.librewolf/<profile>`) and for Flatpak/Snap
+installs of Chromium-based browsers. Chromium-based browsers encrypt their cookies with a key from
+the desktop's keyring; yt-dlp picks the keyring from the desktop. Firefox's cookies aren't
+encrypted.
 
-## Desktop entry and icon
+On macOS, Safari is available as well. Grant Full Disk Access to **SoundBoars.app** itself (not to
+a terminal that starts the binary) to let yt-dlp read Safari's cookie database; the permission
+also covers the `yt-dlp`/`ffmpeg` processes SoundBoars spawns.
+
+## Desktop entry and icon (Linux)
 
 Install the `.desktop` file and icon so the desktop (and its shortcut settings, via the portal)
 show SoundBoars with its name and icon:
@@ -94,7 +133,7 @@ install -Dm644 assets/icon-256.png ~/.local/share/icons/hicolor/256x256/apps/me.
 
 `Exec=soundboars` expects the binary on `$PATH`.
 
-## Hyprland
+## Hyprland (Linux)
 
 Hyprland's portal ignores the keys an app asks for, so global shortcuts are bound in your config.
 Open "Edit sound" (right-click a tile), click "Add global shortcut" and copy the line it shows,
@@ -128,15 +167,18 @@ Hyprland 0.53–0.54 (hyprlang):
 
 ```sh
 scripts/check.sh                                     # cargo fmt --check + clippy -D warnings
-scripts/in-container.sh scripts/check.sh             # the same in the CI container
-scripts/in-container.sh scripts/test-headless.sh     # all tests, headless
+scripts/in-container.sh scripts/check.sh             # the same in the CI container (Linux)
+scripts/in-container.sh scripts/test-headless.sh     # all tests, headless (Linux)
+cargo test                                           # macOS: the GUI and unit tests; PipeWire tests skip
+scripts/macos-bundle.sh debug                        # macOS .app with Info.plist and icon
 ```
 
 Tests that need PipeWire, D-Bus, X11 or the ALSA sequencer run only in the container
 (`ci/Dockerfile`: PipeWire + WirePlumber, D-Bus, Xvfb, ffmpeg, yt-dlp), never against your desktop
-session; a plain `cargo test` skips them. Enable the pre-commit hook with
+session; a plain `cargo test` skips them. On macOS the CoreAudio backend's own device tests are
+manual; the GUI tests use fakes. Enable the pre-commit hook with
 `git config core.hooksPath .githooks`. `CLAUDE.md` describes the architecture and conventions.
 
 ## License
 
-GPL-3.0-only, see [LICENSE](LICENSE).
+GPL-3.0-only, see `LICENSE`.

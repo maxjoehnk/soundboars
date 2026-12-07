@@ -57,7 +57,7 @@ pub use midi::{LearnTarget, MidiAction, MidiState};
 pub use recording::{RecordAction, RecordDialog, RecordStatus, record_sources};
 pub use rename::{Rename, RenameAction};
 pub use services::{
-    AudioBackend, FolderPicker, HotkeyBackends, Player, PortalFolderPicker, SystemHotkeys,
+    AudioBackend, FolderPicker, HotkeyBackends, Player, SystemFolderPicker, SystemHotkeys,
 };
 pub use sound_editor::{EditorAction, SoundEditor, WaveformState};
 pub use state::{AppState, format_duration};

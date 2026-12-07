@@ -141,12 +141,6 @@ pub fn plan_links(outputs: &[Port], inputs: &[Port]) -> Vec<LinkPair> {
         .collect()
 }
 
-/// Whether a target with these input ports gets several of our channels summed into one port (see
-/// [`plan_links`]), which doubles the level of a centred sound.
-pub fn sums_channels(inputs: &[Port]) -> bool {
-    inputs.len() == 1 || inputs.iter().any(is_mono)
-}
-
 fn is_mono(port: &Port) -> bool {
     port.channel == MONO
 }
@@ -154,6 +148,7 @@ fn is_mono(port: &Port) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::audio::target::sums_channels;
 
     fn port(id: u32, channel: &str) -> Port {
         Port {

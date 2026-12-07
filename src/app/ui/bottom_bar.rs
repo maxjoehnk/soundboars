@@ -132,6 +132,9 @@ fn target_picker(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>)
 /// What the virtual microphone is, and which real microphone it carries besides the sounds.
 fn microphone_hint(state: &AppState) -> String {
     let microphone = match state.targets.microphone() {
+        #[cfg(target_os = "macos")]
+        Some(microphone) => format!("Only the 🎤 Virtual microphone entry mixes in {microphone}."),
+        #[cfg(not(target_os = "macos"))]
         Some(microphone) => format!("It mixes in {microphone} while an app records it."),
         None => "No microphone found to mix in.".to_owned(),
     };
